@@ -1,8 +1,16 @@
 <script setup lang="ts">
+import { onMounted } from 'vue';
 import AppSidebar from '@/components/AppSidebar.vue';
 import AppHeader from '@/components/AppHeader.vue';
 import CustomerDrawer from '@/components/CustomerDrawer.vue';
 import AppToast from '@/components/AppToast.vue';
+import { useCustomersStore } from '@/stores/customersStore';
+
+const customersStore = useCustomersStore();
+
+onMounted(() => {
+  void customersStore.fetchCustomers();
+});
 </script>
 
 <template>

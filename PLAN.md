@@ -134,19 +134,49 @@ merging debtors + invoices is a store-level orchestration step, not a per-compon
       add-customer flow updates the sidebar count + fires a toast, reset-demo-data works,
       no console errors
 
-### Phase 2 — API layer
+### Phase 2 — API layer ✅ DONE
 
-- [ ] `api/http.ts`: Axios instance, JWT bearer interceptor, 401 → logout, typed `ApiError`
-- [ ] `api/auth.ts`, `api/customers.ts`, `api/invoices.ts` per the contract above
-- [ ] Central error normalization
+- [x] `api/http.ts`: Axios instance (`baseURL` from `VITE_API_BASE_URL`), JWT bearer request
+      interceptor, response interceptor normalizes every rejection to `ApiError`
+- [x] 401 handling: clears the token and fires an `onUnauthorized()` subscriber list rather
+      than importing the router/store directly — Phase 3's `authStore` and Phase 7's router
+      guard subscribe to it, keeping `http.ts` dependency-free
+- [x] `api/tokenStore.ts`: in-memory-only token holder (no `localStorage`, per Phase 7's
+      guidance already applied early)
+- [x] `api/auth.ts`, `api/customers.ts`, `api/invoices.ts` per the contract in §3 — raw
+      AutoCount field names preserved as-is (domain mapping is Phase 4)
+- [x] `getDebtors()` unwraps the `Data[0]`-vs-top-level quirk so every other layer sees one
+      flat shape
+- [x] `deleteDebtor()` exists but isn't called anywhere; `deactivateDebtor()` (soft-delete via
+      `UpdateDebtor` + `IsActive: "F"`) is the one meant for UI use, per §3's warning
+- [x] Central error normalization via `normalizeError()`
+- [x] `typecheck`/`lint`/`format` all clean; not smoke-tested against the live API or wired
+      into the UI yet — that starts in Phase 3
 
-### Phase 3 — State management (Pinia)
+### Phase 3 — State management (Pinia) ✅ DONE
 
-- [ ] `authStore`: token, user, login/logout, `isAuthenticated`
-- [ ] `customersStore`: fetch + merge debtors/invoices, `stats`/`filteredCustomers` getters
-      (direct port of the legacy `get stats()`/`get filteredCustomers()` logic)
-- [ ] `uiStore`: toast, drawer/modal state
-- [ ] Remove `localStorage["apex_customers"]` — API becomes source of truth
+- [x] `authStore`: token, user, login/logout, `isAuthenticated` — subscribes to `http.ts`'s
+      `onUnauthorized()` to auto-logout on a 401
+- [x] `customersStore`: `fetchCustomers()` calls the real `GetDebtor`/`GetInvoice` endpoints
+      and merges them via new `api/mappers.ts` (raw→domain mapping pulled forward from Phase 4
+      since the store can't function without it) when authenticated; falls back to Phase 1's
+      mock dataset when not authenticated or the request fails. `stats`/`filteredCustomers`
+      getters ported directly from the Phase 1 composable.
+- [x] `uiStore`: toast, customer-drawer, and add-customer-modal state — replaces the
+      `useToast`/`useCustomerDrawer` composables and `AddCustomerModal`'s local `v-model:open`
+- [x] `Customer.id` changed from `number` to `string` (real `AccNo` is a string like
+      `"300-00034"`); mock ids now look like `"300-00001"` etc.; `CustomerTable`'s
+      `ACC-2026-0{id}` display fixed to show the id directly
+- [x] `utils/phone.ts` (`normalizePhoneForWhatsApp`) applied once at mapping time — mock data
+      bypasses it and stays as-is
+- [x] `localStorage["apex_customers"]` — never introduced in this rewrite (Phase 1 skipped it
+      entirely), so nothing to remove
+- [x] Live API **not** verified end-to-end this session: `http://1.9.147.135:8015` timed out
+      from this machine (TCP handshake succeeds via raw sockets, but no HTTP response ever
+      arrives — looks like a VPN/firewall data-plane issue, not a code issue). `fetchCustomers()`
+      is structurally complete and correct against the documented contract but unverified live.
+      All components/views verified working end-to-end in the browser via the mock-fallback path
+      (drawer, add-customer, reset-demo-data, all 4 routes); `typecheck`/`lint`/`format` clean.
 
 ### Phase 4 — Types & domain mapping
 
@@ -204,3 +234,20 @@ merging debtors + invoices is a store-level orchestration step, not a per-compon
   dashboard/customers/credit/settings all render, drawer + add-customer + reset-demo-data flows
   work, no console errors. `lint`/`typecheck`/`format` all clean. Next: Phase 2 (API layer against
   the AutoCount contract in §3).
+- **2026-07-31**: Phase 2 complete. `api/http.ts` + `api/tokenStore.ts` + `api/auth.ts` +
+  `api/customers.ts` + `api/invoices.ts` per the contract in §3, with a subscriber-based
+  `onUnauthorized()` hook instead of a hard router/store dependency. Not yet wired into the UI
+  (no live-API smoke test) — that's Phase 3's job. `typecheck`/`lint`/`format` all clean. Next:
+  Phase 3 (Pinia stores: `authStore`, `customersStore`, `uiStore`).
+- **2026-07-31**: Phase 3 complete. Tried to smoke-test login against the real API with
+  credentials the user provided — `http://1.9.147.135:8015` is unreachable from this machine
+  (TCP connects, HTTP never responds; looks like a VPN/firewall issue, not a code issue), so by
+  user's choice `customersStore.fetchCustomers()` was built with a mock-data fallback: real
+  fetch+merge path is fully wired for when the network/credentials do work, gracefully falls
+  back to Phase 1's mock dataset otherwise. This forced `Customer.id` to become a `string`
+  (matches real `AccNo`) and pulled a first-pass raw→domain mapper (`api/mappers.ts`) forward
+  from Phase 4. All three stores (`authStore`, `customersStore`, `uiStore`) replace the Phase 1
+  composables, which are now deleted. Verified end-to-end in the browser on the mock-fallback
+  path; live API path unverified. Next: Phase 4 (harden the mapping — Zod validation, replace
+  hardcoded system date, pagination — plus resolve the still-open due-date/credit-term-days
+  question).

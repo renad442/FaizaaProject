@@ -1,14 +1,15 @@
 <script setup lang="ts">
+import { storeToRefs } from 'pinia';
 import { X, ShoppingBag, MessageSquare } from '@lucide/vue';
-import { useCustomerDrawer } from '@/composables/useCustomerDrawer';
-import { useCustomers } from '@/composables/useCustomers';
-import { useToast } from '@/composables/useToast';
+import { useUiStore } from '@/stores/uiStore';
+import { useCustomersStore } from '@/stores/customersStore';
 import { formatRM } from '@/utils/format';
 import { generateWhatsAppUrl } from '@/utils/customerMetrics';
 
-const { selectedCustomer, closeCustomerDrawer } = useCustomerDrawer();
-const { rules } = useCustomers();
-const { showToast } = useToast();
+const uiStore = useUiStore();
+const { selectedCustomer } = storeToRefs(uiStore);
+const { closeCustomerDrawer, showToast } = uiStore;
+const { rules } = storeToRefs(useCustomersStore());
 </script>
 
 <template>

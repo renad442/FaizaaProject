@@ -1,12 +1,13 @@
 <script setup lang="ts">
+import { storeToRefs } from 'pinia';
 import { Phone, RefreshCw } from '@lucide/vue';
-import { useCustomers } from '@/composables/useCustomers';
-import { useCustomerDrawer } from '@/composables/useCustomerDrawer';
+import { useCustomersStore } from '@/stores/customersStore';
+import { useUiStore } from '@/stores/uiStore';
 import { formatRM } from '@/utils/format';
 import { getUtilizationPercent, getReminderClass, getReminderLabel } from '@/utils/customerMetrics';
 
-const { filteredCustomers } = useCustomers();
-const { openCustomerDrawer } = useCustomerDrawer();
+const { filteredCustomers } = storeToRefs(useCustomersStore());
+const { openCustomerDrawer } = useUiStore();
 </script>
 
 <template>

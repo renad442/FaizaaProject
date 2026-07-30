@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { storeToRefs } from 'pinia';
 import { Bell } from '@lucide/vue';
-import { useCustomers } from '@/composables/useCustomers';
+import { useCustomersStore } from '@/stores/customersStore';
 import { getReminderClass, getReminderLabel } from '@/utils/customerMetrics';
 
-const { customers } = useCustomers();
+const { customers } = storeToRefs(useCustomersStore());
 </script>
 
 <template>

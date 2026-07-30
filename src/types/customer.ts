@@ -5,7 +5,7 @@ export interface Order {
 }
 
 export interface Customer {
-  id: number;
+  id: string;
   name: string;
   phone: string;
   creditLimit: number;

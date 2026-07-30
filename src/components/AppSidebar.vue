@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { storeToRefs } from 'pinia';
 import { Users, LayoutDashboard, Wallet, Settings, LogOut } from '@lucide/vue';
-import { useCustomers } from '@/composables/useCustomers';
-import { useToast } from '@/composables/useToast';
+import { useCustomersStore } from '@/stores/customersStore';
+import { useUiStore } from '@/stores/uiStore';
 
-const { customers, stats } = useCustomers();
-const { showToast } = useToast();
+const customersStore = useCustomersStore();
+const uiStore = useUiStore();
+const { customers, stats } = storeToRefs(customersStore);
 
 const navLinks = [
   { to: { name: 'dashboard' }, label: 'Dashboard Overview', icon: LayoutDashboard },
@@ -14,7 +16,7 @@ const navLinks = [
 ];
 
 function signOut() {
-  showToast('Signing out simulated successfully.');
+  uiStore.showToast('Signing out simulated successfully.');
 }
 </script>
 

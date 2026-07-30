@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { storeToRefs } from 'pinia';
 import { CheckCircle } from '@lucide/vue';
-import { useToast } from '@/composables/useToast';
+import { useUiStore } from '@/stores/uiStore';
 
-const { toast } = useToast();
+const { toast } = storeToRefs(useUiStore());
 </script>
 
 <template>

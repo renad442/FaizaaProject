@@ -2,7 +2,7 @@ import type { Customer, Rules } from '@/types/customer';
 
 export const DEFAULT_CUSTOMERS: Customer[] = [
   {
-    id: 1,
+    id: '300-00001',
     name: 'Aman Logistics Sdn Bhd',
     phone: '60123456789',
     creditLimit: 50000,
@@ -15,7 +15,7 @@ export const DEFAULT_CUSTOMERS: Customer[] = [
     ],
   },
   {
-    id: 2,
+    id: '300-00002',
     name: 'Visionary Tech Enterprise',
     phone: '60198765432',
     creditLimit: 20000,
@@ -25,7 +25,7 @@ export const DEFAULT_CUSTOMERS: Customer[] = [
     orders: [{ id: 'ORD003', date: '2026-06-10', amount: 3200 }],
   },
   {
-    id: 3,
+    id: '300-00003',
     name: 'Borneo Harvest Co.',
     phone: '601122334455',
     creditLimit: 35000,
@@ -35,7 +35,7 @@ export const DEFAULT_CUSTOMERS: Customer[] = [
     orders: [{ id: 'ORD004', date: '2026-02-15', amount: 5000 }],
   },
   {
-    id: 4,
+    id: '300-00004',
     name: 'City Heights Retail',
     phone: '60177889900',
     creditLimit: 10000,
@@ -48,7 +48,7 @@ export const DEFAULT_CUSTOMERS: Customer[] = [
     ],
   },
   {
-    id: 5,
+    id: '300-00005',
     name: 'Oceanic Marine Services',
     phone: '60122334411',
     creditLimit: 100000,

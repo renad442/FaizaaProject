@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue';
 import { Plus } from '@lucide/vue';
 import CustomerTable from '@/components/CustomerTable.vue';
 import AddCustomerModal from '@/components/AddCustomerModal.vue';
+import { useUiStore } from '@/stores/uiStore';
 
-const isAddModalOpen = ref(false);
+const uiStore = useUiStore();
 </script>
 
 <template>
@@ -19,7 +19,7 @@ const isAddModalOpen = ref(false);
         </div>
         <button
           class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-xl flex items-center gap-2 transition shadow-md shadow-indigo-100"
-          @click="isAddModalOpen = true"
+          @click="uiStore.openAddCustomerModal()"
         >
           <Plus class="w-4 h-4" />
           <span>Add Account</span>
@@ -29,6 +29,6 @@ const isAddModalOpen = ref(false);
       <CustomerTable />
     </div>
 
-    <AddCustomerModal v-model:open="isAddModalOpen" />
+    <AddCustomerModal />
   </div>
 </template>

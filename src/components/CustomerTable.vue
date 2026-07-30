@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { storeToRefs } from 'pinia';
 import { Phone, ChevronRight, MessageSquare, Search } from '@lucide/vue';
-import { useCustomers } from '@/composables/useCustomers';
-import { useCustomerDrawer } from '@/composables/useCustomerDrawer';
+import { useCustomersStore } from '@/stores/customersStore';
+import { useUiStore } from '@/stores/uiStore';
 import { formatRM, getInitials } from '@/utils/format';
 import {
   getLastOrderAmount,
@@ -10,8 +11,8 @@ import {
   generateWhatsAppUrl,
 } from '@/utils/customerMetrics';
 
-const { filteredCustomers, rules } = useCustomers();
-const { openCustomerDrawer } = useCustomerDrawer();
+const { filteredCustomers, rules } = storeToRefs(useCustomersStore());
+const { openCustomerDrawer } = useUiStore();
 </script>
 
 <template>
@@ -56,7 +57,7 @@ const { openCustomerDrawer } = useCustomerDrawer();
                 >
                   {{ customer.name }}
                 </p>
-                <p class="text-[10px] text-slate-400">ID: ACC-2026-0{{ customer.id }}</p>
+                <p class="text-[10px] text-slate-400">ID: {{ customer.id }}</p>
               </div>
             </div>
           </td>

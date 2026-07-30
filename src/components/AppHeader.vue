@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { storeToRefs } from 'pinia';
 import { useRoute } from 'vue-router';
 import { Search } from '@lucide/vue';
-import { useCustomers } from '@/composables/useCustomers';
+import { useCustomersStore } from '@/stores/customersStore';
 
 const route = useRoute();
-const { searchTerm } = useCustomers();
+const { searchTerm } = storeToRefs(useCustomersStore());
 
 const title = computed(() => (route.meta.title as string) ?? '');
 </script>

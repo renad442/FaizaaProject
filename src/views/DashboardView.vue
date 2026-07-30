@@ -1,12 +1,13 @@
 <script setup lang="ts">
+import { storeToRefs } from 'pinia';
 import { TrendingUp, MessageSquare, AlertTriangle, Clock } from '@lucide/vue';
 import StatCard from '@/components/StatCard.vue';
 import PerformanceChart from '@/components/PerformanceChart.vue';
 import RemindersQueue from '@/components/RemindersQueue.vue';
-import { useCustomers } from '@/composables/useCustomers';
+import { useCustomersStore } from '@/stores/customersStore';
 import { formatRM } from '@/utils/format';
 
-const { stats } = useCustomers();
+const { stats } = storeToRefs(useCustomersStore());
 </script>
 
 <template>

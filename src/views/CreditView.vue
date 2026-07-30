@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { storeToRefs } from 'pinia';
 import CreditAgingTable from '@/components/CreditAgingTable.vue';
-import { useCustomers } from '@/composables/useCustomers';
+import { useCustomersStore } from '@/stores/customersStore';
 
-const { stats } = useCustomers();
+const { stats } = storeToRefs(useCustomersStore());
 </script>
 
 <template>

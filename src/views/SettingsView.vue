@@ -1,18 +1,20 @@
 <script setup lang="ts">
+import { storeToRefs } from 'pinia';
 import { Settings } from '@lucide/vue';
-import { useCustomers } from '@/composables/useCustomers';
-import { useToast } from '@/composables/useToast';
+import { useCustomersStore } from '@/stores/customersStore';
+import { useUiStore } from '@/stores/uiStore';
 
-const { rules, resetCustomers } = useCustomers();
-const { showToast } = useToast();
+const customersStore = useCustomersStore();
+const uiStore = useUiStore();
+const { rules } = storeToRefs(customersStore);
 
 function reset() {
-  resetCustomers();
-  showToast('Ledger database reset to default values.');
+  customersStore.resetCustomers();
+  uiStore.showToast('Ledger database reset to default values.');
 }
 
 function save() {
-  showToast('Settings saved successfully!');
+  uiStore.showToast('Settings saved successfully!');
 }
 </script>
 

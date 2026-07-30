@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { storeToRefs } from 'pinia';
 import { X } from '@lucide/vue';
-import { useCustomers } from '@/composables/useCustomers';
-import { useToast } from '@/composables/useToast';
+import { useCustomersStore } from '@/stores/customersStore';
+import { useUiStore } from '@/stores/uiStore';
 import type { NewCustomerInput } from '@/types/customer';
 
-const open = defineModel<boolean>('open', { default: false });
-
-const { addCustomer } = useCustomers();
-const { showToast } = useToast();
+const customersStore = useCustomersStore();
+const uiStore = useUiStore();
+const { isAddCustomerModalOpen } = storeToRefs(uiStore);
 
 function emptyForm(): NewCustomerInput {
   return {
@@ -24,14 +24,14 @@ function emptyForm(): NewCustomerInput {
 const form = ref<NewCustomerInput>(emptyForm());
 
 function close() {
-  open.value = false;
+  uiStore.closeAddCustomerModal();
 }
 
 function submit() {
   if (!form.value.name || !form.value.phone) return;
 
-  addCustomer(form.value);
-  showToast(`Account "${form.value.name}" successfully created.`);
+  customersStore.addCustomer(form.value);
+  uiStore.showToast(`Account "${form.value.name}" successfully created.`);
   form.value = emptyForm();
   close();
 }
@@ -47,7 +47,7 @@ function submit() {
     leave-to-class="opacity-0"
   >
     <div
-      v-if="open"
+      v-if="isAddCustomerModalOpen"
       class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 lg:p-12 z-50"
       @click.self="close"
     >
