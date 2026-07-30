@@ -1,0 +1,1902 @@
+<!doctype html>
+<html lang="en" class="h-full bg-slate-900">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HSMSB CRM & Credit Monitoring Portal</title>
+
+    <!-- Inter Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ["Inter", "sans-serif"],
+            },
+          },
+        },
+      };
+    </script>
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <!-- Define the global portalApp component factory function first so Alpine can find it instantly -->
+    <script>
+      function portalApp() {
+        return {
+          activeTab: "dashboard",
+          searchTerm: "",
+          selectedCustomer: null,
+          isAddModalOpen: false,
+          chartInstance: null,
+          toast: {
+            show: false,
+            message: "",
+          },
+          newClient: {
+            name: "",
+            phone: "",
+            creditLimit: 25000,
+            currentBalance: 0,
+            creditAgingDays: 0,
+            dueDate: "",
+          },
+          customers: [],
+          rules: {
+            whatsappTemplate:
+              "Hi {name},\n\nWe noticed it has been some time since your last transaction with us. We are sharing updates to our catalog. Please review your balance status of {amount} which was registered on {last_order_date}. Thank you!",
+            warningThreshold: 30,
+            criticalThreshold: 60,
+          },
+
+          // Initializer
+          init() {
+            const DEFAULT_DUMMY_CUSTOMERS = [
+              {
+                id: 1,
+                name: "Aman Logistics Sdn Bhd",
+                phone: "60123456789",
+                creditLimit: 50000,
+                currentBalance: 12000,
+                creditAgingDays: 45,
+                dueDate: "2026-07-01",
+                orders: [
+                  { id: "ORD001", date: "2026-05-10", amount: 4500 },
+                  { id: "ORD002", date: "2026-06-15", amount: 7500 },
+                ],
+              },
+              {
+                id: 2,
+                name: "Visionary Tech Enterprise",
+                phone: "60198765432",
+                creditLimit: 20000,
+                currentBalance: 18500,
+                creditAgingDays: 15,
+                dueDate: "2026-06-25",
+                orders: [{ id: "ORD003", date: "2026-06-10", amount: 3200 }],
+              },
+              {
+                id: 3,
+                name: "Borneo Harvest Co.",
+                phone: "601122334455",
+                creditLimit: 35000,
+                currentBalance: 5000,
+                creditAgingDays: 72,
+                dueDate: "2026-06-10",
+                orders: [{ id: "ORD004", date: "2026-02-15", amount: 5000 }],
+              },
+              {
+                id: 4,
+                name: "City Heights Retail",
+                phone: "60177889900",
+                creditLimit: 10000,
+                currentBalance: 0,
+                creditAgingDays: 0,
+                dueDate: "2026-07-15",
+                orders: [
+                  { id: "ORD005", date: "2026-06-01", amount: 1200 },
+                  { id: "ORD006", date: "2026-06-16", amount: 850 },
+                ],
+              },
+              {
+                id: 5,
+                name: "Oceanic Marine Services",
+                phone: "60122334411",
+                creditLimit: 100000,
+                currentBalance: 65000,
+                creditAgingDays: 32,
+                dueDate: "2026-06-20",
+                orders: [
+                  { id: "ORD007", date: "2026-04-28", amount: 25000 },
+                  { id: "ORD008", date: "2026-05-10", amount: 40000 },
+                ],
+              },
+            ];
+
+            try {
+              const savedData = localStorage.getItem("apex_customers");
+              this.customers = savedData
+                ? JSON.parse(savedData)
+                : [...DEFAULT_DUMMY_CUSTOMERS];
+            } catch (e) {
+              this.customers = [...DEFAULT_DUMMY_CUSTOMERS];
+            }
+
+            this.$nextTick(() => {
+              this.initPerformanceChart();
+            });
+          },
+
+          resetData() {
+            localStorage.removeItem("apex_customers");
+            this.init();
+            this.showToast("Ledger database reset to default values.");
+          },
+
+          setActiveTab(tab) {
+            this.activeTab = tab;
+            if (tab === "dashboard") {
+              this.$nextTick(() => {
+                this.initPerformanceChart();
+              });
+            }
+          },
+
+          // Calculated KPIs
+          get stats() {
+            const totalReceivable = this.customers.reduce(
+              (sum, c) => sum + Number(c.currentBalance),
+              0,
+            );
+            const over30DaysCredit = this.customers.filter(
+              (c) =>
+                c.creditAgingDays > Number(this.rules.warningThreshold) &&
+                c.currentBalance > 0,
+            ).length;
+            const over60DaysCredit = this.customers.filter(
+              (c) =>
+                c.creditAgingDays > Number(this.rules.criticalThreshold) &&
+                c.currentBalance > 0,
+            ).length;
+
+            const followUpNeeded = this.customers.filter((c) => {
+              return this.getDaysSinceLastOrder(c) > 30;
+            }).length;
+
+            return {
+              totalReceivable,
+              followUpNeeded,
+              over30DaysCredit,
+              over60DaysCredit,
+            };
+          },
+
+          // Filtered customers query
+          get filteredCustomers() {
+            if (!this.searchTerm) return this.customers;
+            const query = this.searchTerm.toLowerCase();
+            return this.customers.filter(
+              (c) =>
+                c.name.toLowerCase().includes(query) || c.phone.includes(query),
+            );
+          },
+
+          formatRM(val) {
+            return new Intl.NumberFormat("en-MY", {
+              style: "currency",
+              currency: "MYR",
+            }).format(val);
+          },
+
+          getInitials(name) {
+            if (!name) return "";
+            return name
+              .split(" ")
+              .slice(0, 2)
+              .map((x) => x[0])
+              .join("")
+              .toUpperCase();
+          },
+
+          getLastOrderDate(customer) {
+            if (!customer || !customer.orders || customer.orders.length === 0)
+              return "N/A";
+            return customer.orders[customer.orders.length - 1].date;
+          },
+
+          getLastOrderAmount(customer) {
+            if (!customer || !customer.orders || customer.orders.length === 0)
+              return 0;
+            return customer.orders[customer.orders.length - 1].amount;
+          },
+
+          getDaysSinceLastOrder(customer) {
+            const lastDateStr = this.getLastOrderDate(customer);
+            if (lastDateStr === "N/A") return 999;
+            const lastDate = new Date(lastDateStr);
+            const systemDate = new Date("2026-06-17");
+            const diffTime = systemDate - lastDate;
+            return Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
+          },
+
+          getUtilizationPercent(customer) {
+            if (!customer || customer.creditLimit <= 0) return 0;
+            const percent =
+              (customer.currentBalance / customer.creditLimit) * 100;
+            return Math.min(percent, 100);
+          },
+
+          generateWhatsAppUrl(customer) {
+            if (!customer) return "#";
+            const amount = this.formatRM(customer.currentBalance);
+            const lastOrderDate = this.getLastOrderDate(customer);
+            let template = this.rules.whatsappTemplate;
+            template = template.replace(/{name}/g, customer.name);
+            template = template.replace(/{amount}/g, amount);
+            template = template.replace(/{last_order_date}/g, lastOrderDate);
+
+            return `https://wa.me/${customer.phone}?text=${encodeURIComponent(template)}`;
+          },
+
+          getReminderClass(dueDateStr) {
+            if (!dueDateStr)
+              return "bg-emerald-50 text-emerald-700 border border-emerald-100";
+            const due = new Date(dueDateStr);
+            const systemDate = new Date("2026-06-17");
+            const diffTime = due - systemDate;
+            const days = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+            if (days <= 0)
+              return "bg-rose-50 text-rose-700 border border-rose-100";
+            if (days <= 10)
+              return "bg-amber-50 text-amber-700 border border-amber-100";
+            return "bg-emerald-50 text-emerald-700 border border-emerald-100";
+          },
+
+          getReminderLabel(dueDateStr) {
+            if (!dueDateStr) return "Scheduled";
+            const due = new Date(dueDateStr);
+            const systemDate = new Date("2026-06-17");
+            const diffTime = due - systemDate;
+            const days = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+            if (days <= 0) return "Overdue";
+            if (days <= 10) return "Alert Pending";
+            return "Scheduled";
+          },
+
+          showToast(msg) {
+            this.toast.message = msg;
+            this.toast.show = true;
+            setTimeout(() => {
+              this.toast.show = false;
+            }, 3500);
+          },
+
+          openCustomerDrawer(customer) {
+            this.selectedCustomer = customer;
+          },
+
+          closeCustomerDrawer() {
+            this.selectedCustomer = null;
+          },
+
+          showAddClientModal() {
+            this.newClient = {
+              name: "",
+              phone: "601",
+              creditLimit: 25000,
+              currentBalance: 0,
+              creditAgingDays: 0,
+              dueDate: "2026-07-01",
+            };
+            this.isAddModalOpen = true;
+          },
+
+          submitNewCustomer() {
+            if (!this.newClient.name || !this.newClient.phone) return;
+
+            const mockOrder = {
+              id: `ORD${Math.floor(100 + Math.random() * 900)}`,
+              date: "2026-06-10",
+              amount:
+                this.newClient.currentBalance > 0
+                  ? Number(this.newClient.currentBalance)
+                  : 1000,
+            };
+
+            const record = {
+              id: this.customers.length + 1,
+              name: this.newClient.name,
+              phone: this.newClient.phone,
+              creditLimit: Number(this.newClient.creditLimit),
+              currentBalance: Number(this.newClient.currentBalance),
+              creditAgingDays: Number(this.newClient.creditAgingDays),
+              dueDate: this.newClient.dueDate || "2026-07-01",
+              orders: [mockOrder],
+            };
+
+            this.customers.unshift(record);
+            localStorage.setItem(
+              "apex_customers",
+              JSON.stringify(this.customers),
+            );
+            this.isAddModalOpen = false;
+            this.showToast(`Account "${record.name}" successfully created.`);
+          },
+
+          showDemoNotice() {
+            this.showToast("Signing out simulated successfully.");
+          },
+
+          initPerformanceChart() {
+            if (typeof Chart === "undefined") return;
+            const ctx = document.getElementById("performanceChart");
+            if (!ctx) return;
+
+            if (this.chartInstance) {
+              this.chartInstance.destroy();
+            }
+
+            this.chartInstance = new Chart(ctx, {
+              type: "bar",
+              data: {
+                labels: [
+                  "Jan 2026",
+                  "Feb 2026",
+                  "Mar 2026",
+                  "Apr 2026",
+                  "May 2026",
+                  "Jun 2026",
+                ],
+                datasets: [
+                  {
+                    label: "Revenues Forecast",
+                    data: [45000, 52000, 48000, 61000, 55000, 72000],
+                    backgroundColor: "rgba(79, 70, 229, 0.95)",
+                    borderRadius: 8,
+                    barThickness: 20,
+                  },
+                  {
+                    label: "Incurred Receivables",
+                    data: [38000, 42000, 51000, 45000, 40000, 49000],
+                    backgroundColor: "rgba(16, 185, 129, 0.95)",
+                    borderRadius: 8,
+                    barThickness: 20,
+                  },
+                ],
+              },
+              options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                  legend: {
+                    position: "top",
+                    labels: {
+                      font: { family: "Inter", size: 10, weight: "bold" },
+                      usePointStyle: true,
+                      boxWidth: 8,
+                    },
+                  },
+                },
+                scales: {
+                  x: {
+                    grid: { display: false },
+                    ticks: { font: { family: "Inter", size: 10 } },
+                  },
+                  y: {
+                    grid: { color: "#f1f5f9" },
+                    ticks: { font: { family: "Inter", size: 10 } },
+                  },
+                },
+              },
+            });
+          },
+        };
+      }
+    </script>
+
+    <!-- Alpine.js (Deferred) -->
+    <script
+      defer
+      src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"
+    ></script>
+
+    <style>
+      /* Modern scrollbar aesthetics */
+      ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      ::-webkit-scrollbar-track {
+        background: rgba(241, 245, 249, 1);
+      }
+      ::-webkit-scrollbar-thumb {
+        background: rgba(203, 213, 225, 1);
+        border-radius: 9999px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: rgba(148, 163, 184, 1);
+      }
+      /* Custom scrollbars for dark elements */
+      .dark-scroll::-webkit-scrollbar-track {
+        background: rgba(15, 23, 42, 1);
+      }
+      .dark-scroll::-webkit-scrollbar-thumb {
+        background: rgba(51, 65, 85, 1);
+      }
+      .dark-scroll::-webkit-scrollbar-thumb:hover {
+        background: rgba(71, 85, 105, 1);
+      }
+    </style>
+  </head>
+  <body
+    class="min-h-screen w-full flex flex-col items-center justify-center p-4 lg:p-8 font-sans overflow-auto select-none"
+  >
+    <div
+      x-data="portalApp()"
+      class="w-full flex flex-col items-center justify-center"
+    >
+      <!-- 16:9 Aspect Ratio Container Frame -->
+      <div
+        class="relative w-full max-w-[1400px] aspect-video bg-white shadow-[0_35px_60px_-15px_rgba(0,0,0,0.6)] rounded-2xl overflow-hidden flex flex-col border border-slate-800 ring-4 ring-slate-800/50"
+      >
+        <!-- Inner Application Container -->
+        <div class="flex flex-1 overflow-hidden h-full">
+          <!-- Left Sidebar Navigation -->
+          <aside
+            class="w-64 bg-slate-950 text-slate-300 flex flex-col border-r border-slate-800 shrink-0 select-none"
+          >
+            <!-- Brand Section -->
+            <div class="p-6 flex items-center gap-3 text-white shrink-0">
+              <div
+                class="bg-indigo-600 p-2.5 rounded-xl shadow-lg shadow-indigo-600/30"
+              >
+                <!-- SVG Users Icon -->
+                <svg
+                  class="w-5 h-5 text-white"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="9" cy="7" r="4"></circle>
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                </svg>
+              </div>
+              <div>
+                <h1 class="font-extrabold text-lg tracking-tight leading-none">
+                  HSMSB Portal
+                </h1>
+                <span
+                  class="text-[10px] text-indigo-400 font-bold uppercase tracking-wider"
+                  >CRM & CREDIT</span
+                >
+              </div>
+            </div>
+
+            <!-- Navigation Links -->
+            <nav
+              class="flex-1 px-4 py-4 space-y-1.5 overflow-y-auto dark-scroll"
+            >
+              <button
+                @click="setActiveTab('dashboard')"
+                :class="activeTab === 'dashboard' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20' : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'"
+                class="flex items-center gap-3 w-full p-3 rounded-xl transition-all duration-200 text-sm font-medium"
+              >
+                <!-- SVG LayoutDashboard Icon -->
+                <svg
+                  class="w-5 h-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="3" y="3" width="7" height="9" rx="1"></rect>
+                  <rect x="14" y="3" width="7" height="5" rx="1"></rect>
+                  <rect x="14" y="12" width="7" height="9" rx="1"></rect>
+                  <rect x="3" y="16" width="7" height="5" rx="1"></rect>
+                </svg>
+                <span>Dashboard Overview</span>
+              </button>
+
+              <button
+                @click="setActiveTab('customers')"
+                :class="activeTab === 'customers' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20' : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'"
+                class="flex items-center gap-3 w-full p-3 rounded-xl transition-all duration-200 text-sm font-medium"
+              >
+                <!-- SVG Users Icon -->
+                <svg
+                  class="w-5 h-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="9" cy="7" r="4"></circle>
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                </svg>
+                <span>Customer Directory</span>
+                <span
+                  class="ml-auto text-[10px] bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full font-bold"
+                  x-text="customers.length"
+                ></span>
+              </button>
+
+              <button
+                @click="setActiveTab('credit')"
+                :class="activeTab === 'credit' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20' : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'"
+                class="flex items-center gap-3 w-full p-3 rounded-xl transition-all duration-200 text-sm font-medium"
+              >
+                <!-- SVG Wallet Icon -->
+                <svg
+                  class="w-5 h-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"></path>
+                  <path d="M4 6v12a2 2 0 0 0 2 2h14v-4"></path>
+                  <path d="M18 12a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h4v-6Z"></path>
+                </svg>
+                <span>Credit Monitoring</span>
+                <span
+                  class="ml-auto text-[10px] bg-rose-500/20 text-rose-300 px-2 py-0.5 rounded-full font-bold"
+                  x-text="stats.over30DaysCredit"
+                ></span>
+              </button>
+
+              <button
+                @click="setActiveTab('settings')"
+                :class="activeTab === 'settings' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20' : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'"
+                class="flex items-center gap-3 w-full p-3 rounded-xl transition-all duration-200 text-sm font-medium"
+              >
+                <!-- SVG Settings Icon -->
+                <svg
+                  class="w-5 h-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <circle cx="12" cy="12" r="3"></circle>
+                  <path
+                    d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+                  ></path>
+                </svg>
+                <span>Global Rules</span>
+              </button>
+            </nav>
+
+            <!-- Sidebar Footer Controls -->
+            <div class="p-4 border-t border-slate-900 shrink-0 bg-slate-950/60">
+              <div
+                class="bg-slate-900/60 p-3 rounded-xl border border-slate-800/80"
+              >
+                <div
+                  class="flex items-center justify-between text-slate-400 text-[10px] mb-1"
+                >
+                  <span>DB SYNC STATUS</span>
+                  <span class="text-emerald-400 font-bold">ONLINE</span>
+                </div>
+                <div
+                  class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden"
+                >
+                  <div class="bg-emerald-500 h-full w-full"></div>
+                </div>
+              </div>
+              <button
+                @click="showDemoNotice()"
+                class="flex items-center gap-3 w-full p-3 mt-3 rounded-lg text-slate-400 hover:bg-rose-950/20 hover:text-rose-400 transition-colors text-sm font-medium"
+              >
+                <!-- SVG LogOut Icon -->
+                <svg
+                  class="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                  <polyline points="16 17 21 12 16 7"></polyline>
+                  <line x1="21" y1="12" x2="9" y2="12"></line>
+                </svg>
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </aside>
+
+          <!-- Main Workspace Area -->
+          <div
+            class="flex-1 flex flex-col min-w-0 bg-slate-50 overflow-hidden relative"
+          >
+            <!-- Top Navigation Bar -->
+            <header
+              class="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-8 shrink-0"
+            >
+              <div class="flex items-center gap-2">
+                <h2
+                  class="text-lg font-bold text-slate-800 capitalize"
+                  x-text="activeTab.replace('-', ' ')"
+                ></h2>
+                <span
+                  class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded"
+                  x-text="'MYR (RM)'"
+                ></span>
+              </div>
+
+              <!-- Real-time Filter & Quick Search -->
+              <div class="flex items-center gap-4 flex-1 justify-end max-w-xl">
+                <div class="relative w-full max-w-xs">
+                  <!-- SVG Search Icon -->
+                  <svg
+                    class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                  </svg>
+                  <input
+                    type="text"
+                    placeholder="Search account name or phone..."
+                    class="w-full pl-9 pr-4 py-1.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-slate-50/50 hover:bg-slate-50 transition"
+                    x-model="searchTerm"
+                  />
+                </div>
+                <div
+                  class="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-indigo-500 flex items-center justify-center text-white font-bold text-xs shadow-md shadow-indigo-200"
+                >
+                  MY
+                </div>
+              </div>
+            </header>
+
+            <!-- Primary Scrollable Workspace -->
+            <main class="flex-1 overflow-y-auto p-6 lg:p-8">
+              <!-- TAB: DASHBOARD -->
+              <div
+                x-show="activeTab === 'dashboard'"
+                x-transition
+                class="space-y-6 max-w-6xl mx-auto"
+              >
+                <!-- Metric Grid Cards -->
+                <div class="grid grid-cols-4 gap-4">
+                  <!-- Stat 1: Total Receivable -->
+                  <div
+                    class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex items-start gap-3 hover:border-indigo-200 transition"
+                  >
+                    <div
+                      class="bg-indigo-50 text-indigo-600 p-2.5 rounded-xl shrink-0"
+                    >
+                      <!-- SVG TrendingUp Icon -->
+                      <svg
+                        class="w-5 h-5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <polyline
+                          points="23 6 13.5 15.5 8.5 10.5 1 18"
+                        ></polyline>
+                        <polyline points="17 6 23 6 23 12"></polyline>
+                      </svg>
+                    </div>
+                    <div class="min-w-0">
+                      <p
+                        class="text-slate-400 text-[10px] font-bold uppercase tracking-wider"
+                      >
+                        Total Receivable
+                      </p>
+                      <p
+                        class="text-lg font-black text-slate-900 mt-0.5"
+                        x-text="formatRM(stats.totalReceivable)"
+                      ></p>
+                      <p class="text-[9px] text-slate-500 mt-1">
+                        Outstanding limits across accounts
+                      </p>
+                    </div>
+                  </div>
+
+                  <!-- Stat 2: Idle Follow-ups -->
+                  <div
+                    class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex items-start gap-3 hover:border-amber-200 transition"
+                  >
+                    <div
+                      class="bg-amber-50 text-amber-600 p-2.5 rounded-xl shrink-0"
+                    >
+                      <!-- SVG MessageSquare Warning Icon -->
+                      <svg
+                        class="w-5 h-5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+                        ></path>
+                        <line x1="12" y1="7" x2="12" y2="11"></line>
+                        <line x1="12" y1="14" x2="12.01" y2="14"></line>
+                      </svg>
+                    </div>
+                    <div class="min-w-0">
+                      <p
+                        class="text-slate-400 text-[10px] font-bold uppercase tracking-wider"
+                      >
+                        Follow-ups Due
+                      </p>
+                      <p
+                        class="text-lg font-black text-amber-600 mt-0.5"
+                        x-text="stats.followUpNeeded"
+                      ></p>
+                      <p class="text-[9px] font-semibold text-amber-500 mt-1">
+                        Last order &gt; 30 Days
+                      </p>
+                    </div>
+                  </div>
+
+                  <!-- Stat 3: Overdue > 30d -->
+                  <div
+                    class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex items-start gap-3 hover:border-rose-200 transition"
+                  >
+                    <div
+                      class="bg-rose-50 text-rose-600 p-2.5 rounded-xl shrink-0"
+                    >
+                      <!-- SVG AlertTriangle Icon -->
+                      <svg
+                        class="w-5 h-5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"
+                        ></path>
+                        <line x1="12" y1="9" x2="12" y2="13"></line>
+                        <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                      </svg>
+                    </div>
+                    <div class="min-w-0">
+                      <p
+                        class="text-slate-400 text-[10px] font-bold uppercase tracking-wider"
+                      >
+                        Overdue &gt; 30d
+                      </p>
+                      <p
+                        class="text-lg font-black text-rose-600 mt-0.5"
+                        x-text="stats.over30DaysCredit"
+                      ></p>
+                      <p class="text-[9px] font-semibold text-rose-500 mt-1">
+                        Aging risk flagged
+                      </p>
+                    </div>
+                  </div>
+
+                  <!-- Stat 4: Critical Overdue > 60d -->
+                  <div
+                    class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex items-start gap-3 hover:border-red-200 transition"
+                  >
+                    <div
+                      class="bg-red-50 text-red-600 p-2.5 rounded-xl shrink-0"
+                    >
+                      <!-- SVG Clock Icon -->
+                      <svg
+                        class="w-5 h-5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                      </svg>
+                    </div>
+                    <div class="min-w-0">
+                      <p
+                        class="text-slate-400 text-[10px] font-bold uppercase tracking-wider"
+                      >
+                        Critical &gt; 60d
+                      </p>
+                      <p
+                        class="text-lg font-black text-red-600 mt-0.5"
+                        x-text="stats.over60DaysCredit"
+                      ></p>
+                      <p class="text-[9px] font-semibold text-red-500 mt-1">
+                        Action required immediately
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Charts & Task Center Grid -->
+                <div class="grid grid-cols-3 gap-6">
+                  <!-- Sales & Collection Performance -->
+                  <div
+                    class="col-span-2 bg-white p-6 rounded-2xl shadow-sm border border-slate-100"
+                  >
+                    <div class="flex justify-between items-center mb-6">
+                      <h3
+                        class="font-bold text-slate-800 flex items-center gap-2 text-sm"
+                      >
+                        <!-- SVG TrendingUp Icon -->
+                        <svg
+                          class="text-indigo-500 w-4 h-4"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <polyline
+                            points="23 6 13.5 15.5 8.5 10.5 1 18"
+                          ></polyline>
+                          <polyline points="17 6 23 6 23 12"></polyline>
+                        </svg>
+                        <span>Collections vs Revenue Forecast</span>
+                      </h3>
+                      <span
+                        class="text-[10px] font-bold bg-slate-100 px-2 py-1 rounded text-slate-500"
+                        >2026 Financial Track</span
+                      >
+                    </div>
+                    <div class="h-64 relative">
+                      <canvas id="performanceChart"></canvas>
+                    </div>
+                  </div>
+
+                  <!-- Auto-Generated Collection Reminders Queue -->
+                  <div
+                    class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between"
+                  >
+                    <div>
+                      <div class="flex items-center justify-between mb-4">
+                        <h3
+                          class="font-bold text-slate-800 flex items-center gap-2 text-sm"
+                        >
+                          <!-- SVG Bell Icon -->
+                          <svg
+                            class="text-amber-500 w-4 h-4 animate-bounce"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path
+                              d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"
+                            ></path>
+                            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
+                          </svg>
+                          <span>Upcoming Auto Reminders</span>
+                        </h3>
+                      </div>
+                      <div class="space-y-3 max-h-[220px] overflow-y-auto pr-1">
+                        <template x-for="c in customers" :key="c.id">
+                          <div
+                            class="p-3 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-100 flex items-center justify-between transition"
+                          >
+                            <div class="min-w-0">
+                              <p
+                                class="text-xs font-bold text-slate-800 truncate"
+                                x-text="c.name"
+                              ></p>
+                              <p class="text-[10px] text-slate-500">
+                                Due: <span x-text="c.dueDate"></span>
+                              </p>
+                            </div>
+                            <!-- Auto status -->
+                            <span
+                              class="text-[9px] px-2 py-0.5 rounded-full font-bold uppercase flex items-center gap-1"
+                              :class="getReminderClass(c.dueDate)"
+                            >
+                              <span
+                                class="inline-block w-1.5 h-1.5 rounded-full bg-current"
+                              ></span>
+                              <span x-text="getReminderLabel(c.dueDate)"></span>
+                            </span>
+                          </div>
+                        </template>
+                      </div>
+                    </div>
+                    <div class="pt-4 border-t border-slate-100 mt-4">
+                      <p class="text-[10px] text-slate-400 italic">
+                        Rules defined in "Global Rules" govern when automated
+                        credit control letters execute.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- TAB: CUSTOMERS -->
+              <div
+                x-show="activeTab === 'customers'"
+                x-transition
+                class="space-y-4 max-w-6xl mx-auto"
+              >
+                <div
+                  class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden"
+                >
+                  <div
+                    class="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50/50"
+                  >
+                    <div>
+                      <h3 class="font-bold text-slate-800 text-sm">
+                        Interactive Client Ledger
+                      </h3>
+                      <p class="text-xs text-slate-500">
+                        Track purchase history, idle days, and execute direct
+                        messaging sequences.
+                      </p>
+                    </div>
+                    <!-- Add New Client Simulated Trigger -->
+                    <button
+                      @click="showAddClientModal()"
+                      class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-xl flex items-center gap-2 transition shadow-md shadow-indigo-100"
+                    >
+                      <!-- SVG Plus Icon -->
+                      <svg
+                        class="w-4 h-4"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <line x1="12" y1="5" x2="12" y2="19"></line>
+                        <line x1="5" y1="12" x2="19" y2="12"></line>
+                      </svg>
+                      <span>Add Account</span>
+                    </button>
+                  </div>
+
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                      <thead>
+                        <tr class="bg-slate-50/80 border-b border-slate-100">
+                          <th
+                            class="p-4 text-slate-500 font-bold text-[10px] uppercase tracking-wider"
+                          >
+                            Account Information
+                          </th>
+                          <th
+                            class="p-4 text-slate-500 font-bold text-[10px] uppercase tracking-wider"
+                          >
+                            Contact Number
+                          </th>
+                          <th
+                            class="p-4 text-slate-500 font-bold text-[10px] uppercase tracking-wider text-right"
+                          >
+                            Last Purchase Amount
+                          </th>
+                          <th
+                            class="p-4 text-slate-500 font-bold text-[10px] uppercase tracking-wider text-center"
+                          >
+                            Status Indicators
+                          </th>
+                          <th
+                            class="p-4 text-slate-500 font-bold text-[10px] uppercase tracking-wider text-right"
+                          >
+                            Actions
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-slate-100">
+                        <!-- Alpine loop over filtered customers -->
+                        <template
+                          x-for="customer in filteredCustomers"
+                          :key="customer.id"
+                        >
+                          <tr class="hover:bg-indigo-50/30 transition group">
+                            <!-- Account Info -->
+                            <td class="p-4">
+                              <div class="flex items-center gap-3">
+                                <div
+                                  class="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700 font-bold text-xs group-hover:bg-indigo-100 group-hover:text-indigo-700 transition"
+                                >
+                                  <span
+                                    x-text="getInitials(customer.name)"
+                                  ></span>
+                                </div>
+                                <div>
+                                  <p
+                                    class="font-bold text-slate-800 text-xs hover:text-indigo-600 cursor-pointer"
+                                    x-text="customer.name"
+                                    @click="openCustomerDrawer(customer)"
+                                  ></p>
+                                  <p class="text-[10px] text-slate-400">
+                                    ID: ACC-2026-0<span
+                                      x-text="customer.id"
+                                    ></span>
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                            <!-- Contact Number -->
+                            <td class="p-4">
+                              <div
+                                class="flex items-center gap-1.5 text-slate-600 text-xs"
+                              >
+                                <!-- SVG Phone Icon -->
+                                <svg
+                                  class="w-3.5 h-3.5 text-slate-400 shrink-0"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  stroke-width="2"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                >
+                                  <path
+                                    d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"
+                                  ></path>
+                                </svg>
+                                <span
+                                  class="font-medium"
+                                  x-text="'+' + customer.phone"
+                                ></span>
+                              </div>
+                            </td>
+                            <!-- Last Purchase -->
+                            <td class="p-4 text-right">
+                              <p
+                                class="text-xs font-bold text-slate-900"
+                                x-text="formatRM(getLastOrderAmount(customer))"
+                              ></p>
+                              <p class="text-[10px] text-slate-400">
+                                Date:
+                                <span
+                                  x-text="getLastOrderDate(customer)"
+                                ></span>
+                              </p>
+                            </td>
+                            <!-- Status Indicators -->
+                            <td class="p-4 text-center">
+                              <template
+                                x-if="getDaysSinceLastOrder(customer) > 30"
+                              >
+                                <span
+                                  class="inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 px-2.5 py-1 rounded-full text-[10px] font-bold border border-amber-100"
+                                >
+                                  <span
+                                    class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"
+                                  ></span>
+                                  <span
+                                    x-text="getDaysSinceLastOrder(customer)"
+                                  ></span>
+                                  Days Idle
+                                </span>
+                              </template>
+                              <template
+                                x-if="getDaysSinceLastOrder(customer) <= 30"
+                              >
+                                <span
+                                  class="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-full text-[10px] font-bold border border-emerald-100"
+                                >
+                                  <span
+                                    class="w-1.5 h-1.5 rounded-full bg-emerald-500"
+                                  ></span>
+                                  Active Segment
+                                </span>
+                              </template>
+                            </td>
+                            <!-- Actions (WhatsApp Followup if > 30 Days) -->
+                            <td class="p-4 text-right">
+                              <div class="flex items-center justify-end gap-2">
+                                <!-- Send WA reminder if idle -->
+                                <template
+                                  x-if="getDaysSinceLastOrder(customer) > 30"
+                                >
+                                  <a
+                                    :href="generateWhatsAppUrl(customer)"
+                                    target="_blank"
+                                    class="inline-flex items-center gap-1.5 bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-[10px] font-bold hover:bg-emerald-700 shadow-md shadow-emerald-200 transition"
+                                  >
+                                    <!-- SVG MessageSquare Icon -->
+                                    <svg
+                                      class="w-3 h-3 text-white"
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      stroke-width="2.5"
+                                      stroke-linecap="round"
+                                      stroke-linejoin="round"
+                                    >
+                                      <path
+                                        d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+                                      ></path>
+                                    </svg>
+                                    <span>WhatsApp Followup</span>
+                                  </a>
+                                </template>
+                                <!-- Standard view button -->
+                                <button
+                                  @click="openCustomerDrawer(customer)"
+                                  class="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-slate-100 rounded-lg transition"
+                                >
+                                  <!-- SVG ChevronRight Icon -->
+                                  <svg
+                                    class="w-5 h-5"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                  >
+                                    <polyline
+                                      points="9 18 15 12 9 6"
+                                    ></polyline>
+                                  </svg>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        </template>
+                        <!-- Empty state -->
+                        <template x-if="filteredCustomers.length === 0">
+                          <tr>
+                            <td colspan="5" class="p-12 text-center">
+                              <!-- SVG Search Icon -->
+                              <svg
+                                class="w-10 h-10 text-slate-300 mx-auto mb-2"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                              >
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line
+                                  x1="21"
+                                  y1="21"
+                                  x2="16.65"
+                                  y2="16.65"
+                                ></line>
+                              </svg>
+                              <p class="font-bold text-slate-700">
+                                No customers found
+                              </p>
+                              <p class="text-xs text-slate-400 mt-1">
+                                Try tweaking your search term to match names or
+                                phone numbers.
+                              </p>
+                            </td>
+                          </tr>
+                        </template>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <!-- TAB: CREDIT MONITORING -->
+              <div
+                x-show="activeTab === 'credit'"
+                x-transition
+                class="space-y-6 max-w-6xl mx-auto"
+              >
+                <!-- High Risk Summary Box -->
+                <div
+                  class="bg-gradient-to-r from-rose-900 to-slate-900 text-white p-6 rounded-2xl border border-rose-800 shadow-md flex items-center justify-between"
+                >
+                  <div class="space-y-1">
+                    <h3
+                      class="text-sm font-extrabold tracking-wider text-rose-300 uppercase"
+                    >
+                      Attention Protocol Activated
+                    </h3>
+                    <p class="text-xs text-slate-300 max-w-xl">
+                      There are currently accounts with outstanding credit
+                      balances extending past acceptable limits. Ensure
+                      automatic notifications are calibrated.
+                    </p>
+                  </div>
+                  <div
+                    class="bg-rose-950/50 border border-rose-800/80 p-3 rounded-xl flex items-center gap-4"
+                  >
+                    <div class="text-center px-4 border-r border-rose-800/40">
+                      <p
+                        class="text-2xl font-black text-rose-400"
+                        x-text="stats.over30DaysCredit"
+                      ></p>
+                      <p
+                        class="text-[9px] text-rose-300 font-bold uppercase tracking-wider"
+                      >
+                        Overdue &gt; 30d
+                      </p>
+                    </div>
+                    <div class="text-center px-4">
+                      <p
+                        class="text-2xl font-black text-red-500 animate-pulse"
+                        x-text="stats.over60DaysCredit"
+                      ></p>
+                      <p
+                        class="text-[9px] text-rose-300 font-bold uppercase tracking-wider"
+                      >
+                        Critical &gt; 60d
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Aging Table -->
+                <div
+                  class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden"
+                >
+                  <div class="p-6 border-b border-slate-100 bg-slate-50/50">
+                    <h3 class="font-bold text-slate-800 text-sm">
+                      Credit Utilization & Aging Matrix
+                    </h3>
+                    <p class="text-xs text-slate-500">
+                      Monitor credit caps, active utilization, and critical
+                      aging windows.
+                    </p>
+                  </div>
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left">
+                      <thead>
+                        <tr class="bg-slate-50/80 border-b border-slate-100">
+                          <th
+                            class="p-4 text-slate-500 font-bold text-[10px] uppercase"
+                          >
+                            Account Title
+                          </th>
+                          <th
+                            class="p-4 text-slate-500 font-bold text-[10px] uppercase"
+                          >
+                            Contact Number
+                          </th>
+                          <th
+                            class="p-4 text-slate-500 font-bold text-[10px] uppercase"
+                          >
+                            Credit Limit Utilization
+                          </th>
+                          <th
+                            class="p-4 text-slate-500 font-bold text-[10px] uppercase text-right"
+                          >
+                            Outstanding Balance
+                          </th>
+                          <th
+                            class="p-4 text-slate-500 font-bold text-[10px] uppercase text-center"
+                          >
+                            Aging Status
+                          </th>
+                          <th
+                            class="p-4 text-slate-500 font-bold text-[10px] uppercase text-center"
+                          >
+                            Auto Reminder
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-slate-100">
+                        <template
+                          x-for="customer in filteredCustomers"
+                          :key="customer.id"
+                        >
+                          <tr class="hover:bg-slate-50 transition">
+                            <!-- Name & limit -->
+                            <td class="p-4">
+                              <p
+                                class="font-bold text-slate-800 text-xs hover:text-indigo-600 cursor-pointer"
+                                x-text="customer.name"
+                                @click="openCustomerDrawer(customer)"
+                              ></p>
+                              <p
+                                class="text-[10px] text-slate-400 uppercase font-black"
+                              >
+                                Limit:
+                                <span
+                                  x-text="formatRM(customer.creditLimit)"
+                                ></span>
+                              </p>
+                            </td>
+                            <!-- Contact Number -->
+                            <td class="p-4">
+                              <div
+                                class="flex items-center gap-1.5 text-slate-600 text-xs"
+                              >
+                                <!-- SVG Phone Icon -->
+                                <svg
+                                  class="w-3.5 h-3.5 text-slate-400 shrink-0"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  stroke-width="2"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                >
+                                  <path
+                                    d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"
+                                  ></path>
+                                </svg>
+                                <span
+                                  class="font-medium"
+                                  x-text="'+' + customer.phone"
+                                ></span>
+                              </div>
+                            </td>
+                            <!-- Utilization progress bar -->
+                            <td class="p-4 max-w-xs">
+                              <div class="flex items-center gap-3">
+                                <div
+                                  class="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden"
+                                >
+                                  <div
+                                    class="h-full rounded-full transition-all duration-700"
+                                    :class="getUtilizationPercent(customer) > 80 ? 'bg-rose-500 shadow-sm shadow-rose-200' : 'bg-emerald-500'"
+                                    :style="'width: ' + getUtilizationPercent(customer) + '%'"
+                                  ></div>
+                                </div>
+                                <span
+                                  class="text-[10px] font-bold text-slate-600"
+                                  x-text="Math.round(getUtilizationPercent(customer)) + '%'"
+                                ></span>
+                              </div>
+                            </td>
+                            <!-- Outstanding -->
+                            <td class="p-4 text-right">
+                              <p
+                                class="font-extrabold text-slate-900 text-xs"
+                                x-text="formatRM(customer.currentBalance)"
+                              ></p>
+                              <p class="text-[9px] text-slate-400">
+                                Due: <span x-text="customer.dueDate"></span>
+                              </p>
+                            </td>
+                            <!-- Aging Bracket tag -->
+                            <td class="p-4 text-center">
+                              <template x-if="customer.currentBalance > 0">
+                                <span
+                                  class="px-2.5 py-1 rounded text-[10px] font-bold"
+                                  :class="customer.creditAgingDays > 60 ? 'bg-red-50 text-red-700 border border-red-100' : (customer.creditAgingDays > 30 ? 'bg-amber-50 text-amber-700 border border-amber-100' : 'bg-indigo-50 text-indigo-700 border border-indigo-100')"
+                                >
+                                  <span
+                                    x-text="customer.creditAgingDays"
+                                  ></span>
+                                  Days Overdue
+                                </span>
+                              </template>
+                              <template x-if="customer.currentBalance === 0">
+                                <span
+                                  class="text-[10px] font-extrabold text-emerald-500 tracking-wider"
+                                  >CLEARED</span
+                                >
+                              </template>
+                            </td>
+                            <!-- Auto reminder indicator -->
+                            <td class="p-4 text-center">
+                              <span
+                                class="inline-flex items-center gap-1.5 text-[10px] font-semibold"
+                                :class="getReminderClass(customer.dueDate)"
+                              >
+                                <!-- SVG RefreshCw Icon -->
+                                <svg
+                                  class="w-3 h-3 animate-spin shrink-0"
+                                  style="animation-duration: 4s"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  stroke-width="2.5"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                >
+                                  <polyline
+                                    points="23 4 23 10 17 10"
+                                  ></polyline>
+                                  <polyline points="1 20 1 14 7 14"></polyline>
+                                  <path
+                                    d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
+                                  ></path>
+                                </svg>
+                                <span
+                                  x-text="getReminderLabel(customer.dueDate)"
+                                ></span>
+                              </span>
+                            </td>
+                          </tr>
+                        </template>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <!-- TAB: SETTINGS / GLOBAL RULES -->
+              <div
+                x-show="activeTab === 'settings'"
+                x-transition
+                class="space-y-6 max-w-3xl mx-auto"
+              >
+                <div
+                  class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100"
+                >
+                  <div class="flex items-center gap-3 mb-6">
+                    <div class="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl">
+                      <!-- SVG Settings Icon -->
+                      <svg
+                        class="w-5 h-5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <circle cx="12" cy="12" r="3"></circle>
+                        <path
+                          d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+                        ></path>
+                      </svg>
+                    </div>
+                    <div>
+                      <h3 class="font-bold text-slate-800 text-sm">
+                        Automated Outreach & Trigger Settings
+                      </h3>
+                      <p class="text-xs text-slate-500">
+                        Tune systemic behaviors for payment reminders and
+                        WhatsApp parameters.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="space-y-4">
+                    <div>
+                      <label
+                        class="block text-xs font-bold text-slate-700 uppercase mb-2"
+                        >WhatsApp Follow-up Template</label
+                      >
+                      <textarea
+                        class="w-full p-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-700"
+                        rows="4"
+                        x-model="rules.whatsappTemplate"
+                      ></textarea>
+                      <p class="text-[10px] text-slate-400 mt-1">
+                        Variables:
+                        <code
+                          class="bg-slate-100 px-1 py-0.5 rounded text-indigo-600 font-bold"
+                          >{name}</code
+                        >,
+                        <code
+                          class="bg-slate-100 px-1 py-0.5 rounded text-indigo-600 font-bold"
+                          >{last_order_date}</code
+                        >,
+                        <code
+                          class="bg-slate-100 px-1 py-0.5 rounded text-indigo-600 font-bold"
+                          >{amount}</code
+                        >
+                      </p>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4 pt-2">
+                      <div>
+                        <label
+                          class="block text-xs font-bold text-slate-700 uppercase mb-2"
+                          >Aging Risk Threshold (Warn)</label
+                        >
+                        <div class="relative">
+                          <input
+                            type="number"
+                            class="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            x-model="rules.warningThreshold"
+                          />
+                          <span
+                            class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400"
+                            >Days</span
+                          >
+                        </div>
+                      </div>
+                      <div>
+                        <label
+                          class="block text-xs font-bold text-slate-700 uppercase mb-2"
+                          >Aging Risk Threshold (Critical)</label
+                        >
+                        <div class="relative">
+                          <input
+                            type="number"
+                            class="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            x-model="rules.criticalThreshold"
+                          />
+                          <span
+                            class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400"
+                            >Days</span
+                          >
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      class="pt-4 border-t border-slate-100 flex justify-end gap-2"
+                    >
+                      <button
+                        @click="resetData()"
+                        class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition"
+                      >
+                        Reset Demo Data
+                      </button>
+                      <button
+                        @click="showToast('Settings saved successfully!')"
+                        class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition shadow-md shadow-indigo-100"
+                      >
+                        Save Rule Matrix
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </main>
+          </div>
+        </div>
+
+        <!-- Slide-over Drawer: Customer Order History & Profile -->
+        <div
+          x-show="selectedCustomer"
+          x-transition:enter="transition ease-out duration-300"
+          x-transition:enter-start="opacity-0"
+          x-transition:enter-end="opacity-100"
+          x-transition:leave="transition ease-in duration-200"
+          x-transition:leave-start="opacity-100"
+          x-transition:leave-end="opacity-0"
+          style="display: none"
+          class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-12 z-50"
+        >
+          <div
+            @click.away="closeCustomerDrawer()"
+            class="bg-white w-full max-w-xl rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-full transform transition-all"
+          >
+            <!-- Drawer Header -->
+            <div
+              class="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50"
+            >
+              <div>
+                <h3
+                  class="text-lg font-bold text-slate-800"
+                  x-text="selectedCustomer?.name"
+                ></h3>
+                <p class="text-xs text-slate-500">
+                  Phone: +<span x-text="selectedCustomer?.phone"></span> | CRM
+                  Segment Account
+                </p>
+              </div>
+              <button
+                @click="closeCustomerDrawer()"
+                class="p-2 hover:bg-rose-50 hover:text-rose-500 rounded-xl transition"
+              >
+                <!-- SVG X Icon -->
+                <svg
+                  class="w-5 h-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+            </div>
+
+            <!-- Drawer Scrollable Content -->
+            <div class="p-6 overflow-y-auto space-y-6">
+              <!-- Key Stats inside details -->
+              <div class="grid grid-cols-2 gap-4">
+                <div class="bg-slate-900 p-4 rounded-xl text-white">
+                  <p
+                    class="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1"
+                  >
+                    Active Ledger Balance
+                  </p>
+                  <p
+                    class="text-xl font-bold"
+                    x-text="formatRM(selectedCustomer?.currentBalance || 0)"
+                  ></p>
+                </div>
+                <div
+                  class="bg-indigo-50 p-4 rounded-xl border border-indigo-100"
+                >
+                  <p
+                    class="text-[9px] font-bold text-indigo-500 uppercase tracking-widest mb-1"
+                  >
+                    Assigned Credit Cap
+                  </p>
+                  <p
+                    class="text-xl font-black text-indigo-900"
+                    x-text="formatRM(selectedCustomer?.creditLimit || 0)"
+                  ></p>
+                </div>
+              </div>
+
+              <!-- Complete Order History log -->
+              <div>
+                <h4
+                  class="font-bold text-slate-800 mb-3 flex items-center gap-2 text-xs"
+                >
+                  <!-- SVG ShoppingBag Icon -->
+                  <svg
+                    class="text-indigo-500 w-4 h-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path
+                      d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"
+                    ></path>
+                    <line x1="3" y1="6" x2="21" y2="6"></line>
+                    <path d="M16 10a4 4 0 0 1-8 0"></path>
+                  </svg>
+                  <span>Purchase History Logs</span>
+                </h4>
+                <div class="space-y-2 max-h-[220px] overflow-y-auto pr-1">
+                  <template
+                    x-for="order in selectedCustomer?.orders || []"
+                    :key="order.id"
+                  >
+                    <div
+                      class="p-3 rounded-xl border border-slate-100 flex justify-between items-center text-xs hover:bg-slate-50 transition"
+                    >
+                      <div>
+                        <p
+                          class="font-bold text-slate-800"
+                          x-text="order.id"
+                        ></p>
+                        <p
+                          class="text-[10px] text-slate-500"
+                          x-text="order.date"
+                        ></p>
+                      </div>
+                      <p
+                        class="font-bold text-slate-900"
+                        x-text="formatRM(order.amount)"
+                      ></p>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </div>
+
+            <!-- Drawer Footer controls -->
+            <div class="p-6 bg-slate-50 border-t border-slate-100 flex gap-3">
+              <button
+                @click="showToast('Invoice ledger downloaded successfully.')"
+                class="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs py-3 rounded-xl transition"
+              >
+                Export Ledger Details
+              </button>
+              <a
+                :href="generateWhatsAppUrl(selectedCustomer)"
+                target="_blank"
+                class="flex-1 bg-emerald-500 text-white font-bold text-xs py-3 rounded-xl flex items-center justify-center gap-2 hover:bg-emerald-600 transition shadow-md shadow-emerald-100"
+              >
+                <!-- SVG MessageSquare Icon -->
+                <svg
+                  class="w-4 h-4 text-white"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+                  ></path>
+                </svg>
+                <span>WhatsApp Channel</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Modal: Create Account -->
+        <div
+          x-show="isAddModalOpen"
+          x-transition
+          style="display: none"
+          class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-12 z-50"
+        >
+          <div
+            @click.away="isAddModalOpen = false"
+            class="bg-white w-full max-w-md rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-full"
+          >
+            <div
+              class="p-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center"
+            >
+              <h3 class="font-bold text-slate-800 text-sm">
+                Add New Customer Account
+              </h3>
+              <button
+                @click="isAddModalOpen = false"
+                class="text-slate-400 hover:text-rose-500"
+              >
+                <!-- SVG X Icon -->
+                <svg
+                  class="w-5 h-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+            </div>
+            <form @submit.prevent="submitNewCustomer" class="p-6 space-y-4">
+              <div>
+                <label
+                  class="block text-xs font-bold text-slate-700 uppercase mb-1"
+                  >Account / Client Name</label
+                >
+                <input
+                  type="text"
+                  required
+                  class="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  x-model="newClient.name"
+                  placeholder="E.g., Mega Corp Sdn Bhd"
+                />
+              </div>
+              <div>
+                <label
+                  class="block text-xs font-bold text-slate-700 uppercase mb-1"
+                  >WhatsApp Phone Number</label
+                >
+                <input
+                  type="text"
+                  required
+                  class="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  x-model="newClient.phone"
+                  placeholder="E.g., 60123456789"
+                />
+              </div>
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label
+                    class="block text-xs font-bold text-slate-700 uppercase mb-1"
+                    >Credit Limit (RM)</label
+                  >
+                  <input
+                    type="number"
+                    required
+                    class="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    x-model="newClient.creditLimit"
+                  />
+                </div>
+                <div>
+                  <label
+                    class="block text-xs font-bold text-slate-700 uppercase mb-1"
+                    >Current Balance (RM)</label
+                  >
+                  <input
+                    type="number"
+                    required
+                    class="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    x-model="newClient.currentBalance"
+                  />
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label
+                    class="block text-xs font-bold text-slate-700 uppercase mb-1"
+                    >Aging Days</label
+                  >
+                  <input
+                    type="number"
+                    required
+                    class="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    x-model="newClient.creditAgingDays"
+                  />
+                </div>
+                <div>
+                  <label
+                    class="block text-xs font-bold text-slate-700 uppercase mb-1"
+                    >Due Date</label
+                  >
+                  <input
+                    type="date"
+                    required
+                    class="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    x-model="newClient.dueDate"
+                  />
+                </div>
+              </div>
+              <div
+                class="pt-4 border-t border-slate-100 flex justify-end gap-2"
+              >
+                <button
+                  type="button"
+                  @click="isAddModalOpen = false"
+                  class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs px-4 py-2.5 rounded-xl transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition shadow-md shadow-indigo-100"
+                >
+                  Create Account
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- Toast Notifications container -->
+        <div
+          x-show="toast.show"
+          x-transition
+          style="display: none"
+          class="absolute bottom-6 right-6 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2 text-xs border border-slate-800 z-50"
+        >
+          <!-- SVG CheckCircle Icon -->
+          <svg
+            class="text-emerald-400 w-4 h-4 shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+            <polyline points="22 4 12 14.01 9 11.01"></polyline>
+          </svg>
+          <span x-text="toast.message"></span>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
