@@ -1,0 +1,5 @@
+dist
+dist-ssr
+coverage
+legacy
+node_modules
