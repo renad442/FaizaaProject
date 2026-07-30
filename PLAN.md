@@ -117,12 +117,22 @@ merging debtors + invoices is a store-level orchestration step, not a per-compon
 - [x] Folder structure (`api/ stores/ components/ views/ composables/ types/ utils/ router/ tests/`)
 - [x] Pinia + Vue Router wired into `main.ts` / `App.vue`, dev server verified booting
 
-### Phase 1 — Componentize the legacy UI (mock data still)
+### Phase 1 — Componentize the legacy UI (mock data still) ✅ DONE
 
-- [ ] `AppSidebar`, `AppHeader`, `StatCard`, `PerformanceChart`, `RemindersQueue`,
-      `CustomerTable`, `CreditAgingTable`, `CustomerDrawer`, `AddCustomerModal`, `Toast`
-- [ ] Shared `Icon.vue` (or `lucide-vue-next`) instead of 15+ inline `<svg>` copies
-- [ ] `PerformanceChart.vue` wraps Chart.js lifecycle reactively
+- [x] `AppSidebar`, `AppHeader`, `StatCard`, `PerformanceChart`, `RemindersQueue`,
+      `CustomerTable`, `CreditAgingTable`, `CustomerDrawer`, `AddCustomerModal`, `AppToast`
+- [x] `@lucide/vue` (maintained fork of the now-deprecated `lucide-vue-next`) instead of
+      15+ inline `<svg>` copies
+- [x] `PerformanceChart.vue` wraps Chart.js lifecycle reactively (`onMounted`/`onUnmounted`)
+- [x] Real `vue-router` routes (`/`, `/customers`, `/credit`, `/settings`) replace the
+      Alpine `activeTab` string switch; `AppLayout.vue` hosts the sidebar/header/`RouterView`
+      shell plus the shared `CustomerDrawer`/`AppToast` overlays
+- [x] Dropped the legacy's fixed 16:9 "device frame" for a real responsive `h-screen` layout
+- [x] Shared mock state lives in module-singleton composables (`useCustomers`, `useToast`,
+      `useCustomerDrawer`) rather than Pinia — deliberately staged before Phase 3
+- [x] Verified in-browser via Chrome automation: all 4 routes render, drawer opens/closes,
+      add-customer flow updates the sidebar count + fires a toast, reset-demo-data works,
+      no console errors
 
 ### Phase 2 — API layer
 
@@ -189,3 +199,8 @@ merging debtors + invoices is a store-level orchestration step, not a per-compon
 - **2026-07-30**: Phase 0 complete (6 commits). Dev server verified booting with Tailwind, Pinia,
   and Vue Router all wired. Next: Phase 1 (componentize UI with mock data, before wiring the real
   API in Phase 2).
+- **2026-07-31**: Phase 1 complete. Legacy Alpine `portalApp()` split into 10 components + 3
+  composables + a real router (4 routes replacing the tab-switch). Verified live in Chrome:
+  dashboard/customers/credit/settings all render, drawer + add-customer + reset-demo-data flows
+  work, no console errors. `lint`/`typecheck`/`format` all clean. Next: Phase 2 (API layer against
+  the AutoCount contract in §3).
